@@ -52,7 +52,7 @@ interface InstallmentServiceInterface
     /**
      * Get dashboard analytics for a user.
      */
-    public function getDashboardAnalytics(User $user): array;
+    public function getDashboardAnalytics(User $user, ?int $year = null, ?int $month = null): array;
 
     /**
      * Get overdue items for a user.

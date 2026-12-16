@@ -185,7 +185,16 @@ class InstallmentController extends Controller
      */
     public function dashboard(Request $request): JsonResponse
     {
-        $analytics = $this->installmentService->getDashboardAnalytics($request->user());
+        $period = $request->validate([
+            'year' => ['nullable', 'integer', 'between:2000,2100', 'required_with:month'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
+        ]);
+
+        $analytics = $this->installmentService->getDashboardAnalytics(
+            $request->user(),
+            isset($period['year']) ? (int) $period['year'] : null,
+            isset($period['month']) ? (int) $period['month'] : null,
+        );
 
         return $this->successResponse($analytics, 'تم جلب تحليلات لوحة التحكم بنجاح');
     }

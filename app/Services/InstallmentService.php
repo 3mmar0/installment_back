@@ -373,8 +373,20 @@ class InstallmentService implements InstallmentServiceInterface
     /**
      * Get dashboard analytics for a user.
      */
-    public function getDashboardAnalytics(User $user): array
+    public function getDashboardAnalytics(User $user, ?int $year = null, ?int $month = null): array
     {
+        // With a year (and optional month) the figures cover items due in that
+        // period, and money collected during it.
+        $period = null;
+        if ($year !== null) {
+            $start = now()->setDate($year, $month ?? 1, 1)->startOfDay();
+            $period = [$start, ($month !== null ? $start->copy()->endOfMonth() : $start->copy()->endOfYear())];
+        }
+        $dueInPeriod = fn ($query) => $period
+            ? $query->whereDate('installment_items.due_date', '>=', $period[0]->toDateString())
+                ->whereDate('installment_items.due_date', '<=', $period[1]->toDateString())
+            : $query;
+
         $baseQuery = Installment::query()->forUser($user);
         $userInstallmentIds = Installment::query()->forUser($user)->select('installments.id');
         $paidAmountSql = 'COALESCE(installment_items.paid_amount, installment_items.amount, 0)';
@@ -390,6 +402,7 @@ class InstallmentService implements InstallmentServiceInterface
             ->where('installment_items.status', '!=', 'paid')
             ->where('installments.status', 'active')
             ->whereBetween('installment_items.due_date', [$now, $soon])
+            ->tap($dueInPeriod)
             ->count('installment_items.id');
 
         $overdue = $baseQuery->clone()
@@ -398,12 +411,14 @@ class InstallmentService implements InstallmentServiceInterface
             ->where('installment_items.status', '!=', 'paid')
             ->where('installments.status', 'active')
             ->where('installment_items.due_date', '<', $now)
+            ->tap($dueInPeriod)
             ->count('installment_items.id');
 
         $outstanding = $baseQuery->clone()
             ->join('installment_items', 'installment_items.installment_id', '=', 'installments.id')
             ->whereNull('installment_items.paid_at')
             ->where('installments.status', 'active')
+            ->tap($dueInPeriod)
             ->sum('installment_items.amount');
 
         $thisMonthStart = $thisMonth->copy()->startOfDay();
@@ -421,9 +436,15 @@ class InstallmentService implements InstallmentServiceInterface
             ->sum(DB::raw($paidAmountSql));
 
         // Additional analytics
-        $totalInstallments = $baseQuery->clone()->count();
-        $activeInstallments = $baseQuery->clone()->where('installments.status', 'active')->count();
-        $completedInstallments = $baseQuery->clone()->where('installments.status', 'completed')->count();
+        $withItemsDue = fn () => $baseQuery->clone()
+            ->when($period, fn ($query) => $query->whereHas('items', $dueInPeriod));
+
+        $totalInstallments = $withItemsDue()->count();
+        $activeInstallments = $baseQuery->clone()
+            ->where('installments.status', 'active')
+            ->when($period, fn ($query) => $query->whereHas('items', fn ($items) => $dueInPeriod($items->whereNull('paid_at'))))
+            ->count();
+        $completedInstallments = $withItemsDue()->where('installments.status', 'completed')->count();
         $uncompletedInstallments = $activeInstallments;
 
         $totalCustomers = $user->customers()->count();
@@ -452,6 +473,7 @@ class InstallmentService implements InstallmentServiceInterface
             ->where('installment_items.status', '!=', 'paid')
             ->where('installments.status', 'active')
             ->where('installment_items.due_date', '>=', $now)
+            ->tap($dueInPeriod)
             ->orderBy('installment_items.due_date')
             ->select(
                 'installments.id as installment_id',
@@ -496,7 +518,7 @@ class InstallmentService implements InstallmentServiceInterface
             });
 
         // Overdue payments table — one row per installment (merged like weekly digest)
-        $overduePayments = $this->overduePaymentsForDashboard($user, $now);
+        $overduePayments = $this->overduePaymentsForDashboard($user, $now, $dueInPeriod);
 
         // Recent payments table
         $recentPayments = $baseQuery->clone()
@@ -544,10 +566,11 @@ class InstallmentService implements InstallmentServiceInterface
                     ->whereNull('installment_items.paid_at')
                     ->where('installment_items.status', '!=', 'paid');
             }], 'installment_items.amount')
-            ->having('total_outstanding', '>', 0)
             ->orderBy('total_outstanding', 'desc')
             ->limit(10)
             ->get()
+            ->filter(fn ($customer) => $customer->total_outstanding > 0)
+            ->values()
             ->map(function ($customer) {
                 return [
                     'id' => $customer->id,
@@ -594,14 +617,23 @@ class InstallmentService implements InstallmentServiceInterface
             ];
         }
 
+        $periodCollected = $period
+            ? (float) InstallmentItem::query()
+                ->whereIn('installment_id', $userInstallmentIds)
+                ->whereBetween('paid_at', $period)
+                ->sum(DB::raw($paidAmountSql))
+            : null;
+
         return [
+            'period' => $period ? ['year' => $year, 'month' => $month] : null,
+
             // Summary stats
             'dueSoon' => $dueSoon,
             'overdue' => $overdue,
-            'partial' => $this->partialItemsQuery($user)->count(),
+            'partial' => $this->partialItemsQuery($user)->tap($dueInPeriod)->count(),
             'outstanding' => $outstanding,
-            'collectedThisMonth' => $collectedThisMonth,
-            'totalCollected' => $totalCollected,
+            'collectedThisMonth' => $periodCollected ?? $collectedThisMonth,
+            'totalCollected' => $periodCollected ?? $totalCollected,
             'totalInstallments' => $totalInstallments,
             'activeInstallments' => $activeInstallments,
             'completedInstallments' => $completedInstallments,
@@ -625,7 +657,7 @@ class InstallmentService implements InstallmentServiceInterface
      *
      * @return \Illuminate\Support\Collection<int, array<string, mixed>>
      */
-    public function overduePaymentsForDashboard(User $user, ?\DateTimeInterface $now = null)
+    public function overduePaymentsForDashboard(User $user, ?\DateTimeInterface $now = null, ?\Closure $scope = null)
     {
         $now = $now ? \Illuminate\Support\Carbon::parse($now)->startOfDay() : now()->startOfDay();
 
@@ -636,6 +668,7 @@ class InstallmentService implements InstallmentServiceInterface
             ->where('installment_items.status', '!=', 'paid')
             ->where('installments.status', 'active')
             ->where('installment_items.due_date', '<', $now)
+            ->when($scope, fn ($query) => $query->tap($scope))
             ->orderBy('installment_items.due_date')
             ->select(
                 'installments.id as installment_id',
