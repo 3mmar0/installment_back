@@ -32,33 +32,49 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Framework and library messages are English; only Arabic ones reach the client.
+        $arabic = fn (string $message, int $status): string => preg_match('/\p{Arabic}/u', $message)
+            ? $message
+            : match ($status) {
+                400 => 'طلب غير صالح',
+                401 => 'غير مصرح، يرجى تسجيل الدخول',
+                403 => 'ليس لديك صلاحية لتنفيذ هذا الإجراء',
+                404 => 'العنصر المطلوب غير موجود',
+                405 => 'طريقة الطلب غير مسموحة',
+                413 => 'حجم الملف أكبر من المسموح',
+                419 => 'انتهت صلاحية الجلسة، يرجى المحاولة مرة أخرى',
+                429 => 'محاولات كثيرة جداً، يرجى المحاولة بعد قليل',
+                503 => 'الخدمة غير متاحة حالياً',
+                default => $status < 500 ? 'تعذر تنفيذ الطلب' : 'حدث خطأ في الخادم، يرجى المحاولة لاحقاً',
+            };
+
         // Handle API exceptions with consistent JSON responses
         $exceptions->render(function (AuthenticationException $e, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'error_code' => ErrorCodes::Unauthorized->value,
                     'success' => false,
-                    'message' => 'Unauthenticated',
+                    'message' => 'غير مصرح، يرجى تسجيل الدخول',
                 ], 401);
             }
         });
 
-        $exceptions->render(function (AccessDeniedHttpException $e, Request $request) {
+        $exceptions->render(function (AccessDeniedHttpException $e, Request $request) use ($arabic) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'error_code' => ErrorCodes::Forbidden->value,
                     'success' => false,
-                    'message' => $e->getMessage() ?: 'Forbidden',
+                    'message' => $arabic($e->getMessage(), 403),
                 ], 403);
             }
         });
 
-        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) use ($arabic) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'error_code' => ErrorCodes::NotFound->value,
                     'success' => false,
-                    'message' => 'Resource not found',
+                    'message' => $arabic($e->getMessage(), 404),
                 ], 404);
             }
         });
@@ -68,7 +84,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'error_code' => ErrorCodes::ValidationFailed->value,
                     'success' => false,
-                    'message' => collect($e->errors())->flatten()->first() ?: 'Validation failed',
+                    'message' => collect($e->errors())->flatten()->first() ?: 'خطأ في التحقق من البيانات',
                     'errors' => $e->errors(),
                 ], 422);
             }
@@ -106,7 +122,7 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (\Throwable $e, Request $request) {
+        $exceptions->render(function (\Throwable $e, Request $request) use ($arabic) {
             if ($request->is('api/*') && !$e instanceof ValidationException) {
                 // Get status code from exception if it's an HTTP exception
                 if ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
@@ -116,9 +132,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 }
 
                 $debug = (bool) config('app.debug');
-                $message = $debug
-                    ? ($e->getMessage() ?: 'An error occurred')
-                    : 'حدث خطأ في الخادم، يرجى المحاولة لاحقاً';
+                // A raw 500 message may expose internals, so it is never shown outside debug.
+                $message = $arabic($statusCode < 500 || $debug ? $e->getMessage() : '', $statusCode);
 
                 if (! $debug) {
                     Log::error('Unhandled API exception', [
@@ -137,6 +152,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     // and env values to any API caller when APP_DEBUG is left on.
                     'error' => $debug ? [
                         'exception' => get_class($e),
+                        'message' => $e->getMessage(),
                         'file' => $e->getFile(),
                         'line' => $e->getLine(),
                     ] : null,

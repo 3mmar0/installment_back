@@ -30,7 +30,7 @@ class EnsureActiveSubscription
         if (! LimitsHelper::isSubscriptionActive($user->id)) {
             $info = LimitsHelper::getSubscriptionInfo($user->id);
 
-            return $this->errorResponse('Subscription inactive or expired', 402, [
+            return $this->errorResponse('اشتراكك غير مفعّل أو انتهت صلاحيته', 402, [
                 'subscription_status' => $info['subscription']['status'] ?? 'inactive',
                 'ends_at' => $info['subscription']['end_date'] ?? null,
             ]);

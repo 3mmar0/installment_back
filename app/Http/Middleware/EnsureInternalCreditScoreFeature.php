@@ -20,7 +20,7 @@ class EnsureInternalCreditScoreFeature
         $user = $request->user();
 
         if ($user === null) {
-            abort(401, 'Unauthenticated');
+            abort(401, 'غير مصرح، يرجى تسجيل الدخول');
         }
 
         if ($user->isOwner() || $user->isPlatformAdmin()) {
@@ -28,7 +28,7 @@ class EnsureInternalCreditScoreFeature
         }
 
         if (! LimitsHelper::canAccessFeature($user->id, 'internal_credit_score')) {
-            abort(403, 'ميزة Internal Credit Score غير متاحة في خطتك الحالية.');
+            abort(403, 'ميزة التقييم الائتماني الداخلي غير متاحة في خطتك الحالية.');
         }
 
         return $next($request);

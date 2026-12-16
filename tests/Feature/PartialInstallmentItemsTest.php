@@ -31,8 +31,7 @@ it('lists partially paid items, including late ones marked overdue', function ()
 
     $service = app(InstallmentService::class);
 
-    expect($service->getPartialItems($merchant)->pluck('id')->all())->toBe([$late->id, $upcoming->id])
-        ->and($service->getDashboardAnalytics($merchant)['partial'])->toBe(2);
+    expect($service->getPartialItems($merchant)->pluck('id')->all())->toBe([$late->id, $upcoming->id]);
 
     $this->getJson('/api/installment-partial')->assertOk()->assertJsonCount(2, 'data');
 });

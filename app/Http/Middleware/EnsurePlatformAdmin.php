@@ -12,7 +12,7 @@ class EnsurePlatformAdmin
         $user = $request->user();
 
         if (!$user || !$user->isPlatformAdmin()) {
-            abort(403, 'Platform admin access required');
+            abort(403, 'هذا الإجراء متاح لمسؤول المنصة فقط');
         }
 
         return $next($request);
