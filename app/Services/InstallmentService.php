@@ -598,6 +598,7 @@ class InstallmentService implements InstallmentServiceInterface
             // Summary stats
             'dueSoon' => $dueSoon,
             'overdue' => $overdue,
+            'partial' => $this->partialItemsQuery($user)->count(),
             'outstanding' => $outstanding,
             'collectedThisMonth' => $collectedThisMonth,
             'totalCollected' => $totalCollected,
@@ -882,6 +883,32 @@ class InstallmentService implements InstallmentServiceInterface
             ->with(['installment.customer'])
             ->orderBy('due_date')
             ->get();
+    }
+
+    /**
+     * Unpaid items that already received part of their amount.
+     */
+    public function getPartialItems(User $user): Collection
+    {
+        return $this->partialItemsQuery($user)
+            ->with(['installment.customer'])
+            ->orderBy('due_date')
+            ->get();
+    }
+
+    /**
+     * Matched on paid_amount, not status: the overdue job turns a late
+     * partial item's status into "overdue".
+     */
+    private function partialItemsQuery(User $user)
+    {
+        return InstallmentItem::query()
+            ->whereHas('installment', function ($query) use ($user) {
+                $query->forUser($user)->where('installments.status', 'active');
+            })
+            ->whereNull('paid_at')
+            ->where('status', '!=', 'paid')
+            ->where('paid_amount', '>', 0);
     }
 
     /**

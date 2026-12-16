@@ -232,6 +232,19 @@ class InstallmentController extends Controller
     }
 
     /**
+     * Get partially paid installment items.
+     */
+    public function partial(Request $request): JsonResponse
+    {
+        $items = $this->installmentService->getPartialItems($request->user());
+
+        return $this->successResponse(
+            InstallmentItemResource::collection($items),
+            'تم جلب الأقساط الجزئية بنجاح'
+        );
+    }
+
+    /**
      * Get due soon installment items.
      */
     public function dueSoon(Request $request): JsonResponse

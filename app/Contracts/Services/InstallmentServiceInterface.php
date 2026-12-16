@@ -80,4 +80,9 @@ interface InstallmentServiceInterface
      * @return array{notifications_sent: int, emails_sent: int, items_reminded: int}
      */
     public function sendInstallmentDueReminders(int $installmentId, User $user, ?int $itemId = null): array;
+
+    /**
+     * Get partially paid items for a user.
+     */
+    public function getPartialItems(User $user): Collection;
 }

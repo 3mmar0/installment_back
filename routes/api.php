@@ -248,6 +248,7 @@ Route::middleware(['auth:sanctum', 'vendor', 'track.activity'])->group(function 
             Route::post('installment-create', 'store');
             Route::get('installment-overdue', 'overdue');
             Route::get('installment-due-soon', 'dueSoon');
+            Route::get('installment-partial', 'partial');
             Route::get('installment-show/{id}', 'show');
             Route::put('installment-update/{id}', 'update');
             Route::delete('installment-delete/{id}', 'destroy');
